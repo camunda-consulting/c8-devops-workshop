@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_agentic_lab_langgraph" targetNamespace="http://bpmn.io/schema/bpmn" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.10.0">
+  <bpmn:process id="agentic-monitoring-lab-langgraph" name="Agentic Monitoring Lab (LangGraph + Ollama agent)" isExecutable="true">
+    <bpmn:startEvent id="Start" name="Agent request received">
+      <bpmn:outgoing>Flow_Start</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:exclusiveGateway id="Gateway_Merge">
+      <bpmn:documentation>Merges the first run and every rerun, so the agent task has exactly one incoming flow.</bpmn:documentation>
+      <bpmn:incoming>Flow_Start</bpmn:incoming>
+      <bpmn:incoming>Flow_Rerun</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToAgent</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="external-agent" name="Run LangGraph agent">
+      <bpmn:documentation>External agent built with LangGraph and a local Ollama model. The zeebe:agentDefinition marker makes it visible in Operate. The Python agent (langgraph_agent.py) subscribes to job type lab7-langgraph-agent.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:agentDefinition agentType="external" />
+        <zeebe:taskDefinition type="lab7-langgraph-agent" retries="3" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToAgent</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToReviewGateway</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="Boundary_AgentError" name="Agent error" attachedToRef="external-agent">
+      <bpmn:outgoing>Flow_AgentError</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorEventDefinition_agent" errorRef="Error_agent" />
+    </bpmn:boundaryEvent>
+    <bpmn:exclusiveGateway id="Gateway_Review" name="Review required?" default="Flow_NoReview">
+      <bpmn:incoming>Flow_ToReviewGateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_Review</bpmn:outgoing>
+      <bpmn:outgoing>Flow_NoReview</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="Review_Result" name="Review agent result">
+      <bpmn:documentation>While this task is open the process has moved away from the agent element, so the agent instance is expected to show IDLE. Complete it with rerun=true to send the process back to the agent.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Review</bpmn:incoming>
+      <bpmn:outgoing>Flow_UserDone</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="Gateway_Rerun" name="Run agent again?" default="Flow_Finish">
+      <bpmn:incoming>Flow_UserDone</bpmn:incoming>
+      <bpmn:outgoing>Flow_Rerun</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Finish</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_NoReview" name="Completed without review">
+      <bpmn:incoming>Flow_NoReview</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="End_Reviewed" name="Completed after review">
+      <bpmn:incoming>Flow_Finish</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="End_AgentError" name="Agent error handled">
+      <bpmn:incoming>Flow_AgentError</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start" sourceRef="Start" targetRef="Gateway_Merge" />
+    <bpmn:sequenceFlow id="Flow_ToAgent" sourceRef="Gateway_Merge" targetRef="external-agent" />
+    <bpmn:sequenceFlow id="Flow_ToReviewGateway" sourceRef="external-agent" targetRef="Gateway_Review" />
+    <bpmn:sequenceFlow id="Flow_Review" name="yes" sourceRef="Gateway_Review" targetRef="Review_Result">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=get or else(reviewRequired, false) = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_NoReview" name="no" sourceRef="Gateway_Review" targetRef="End_NoReview" />
+    <bpmn:sequenceFlow id="Flow_UserDone" sourceRef="Review_Result" targetRef="Gateway_Rerun" />
+    <bpmn:sequenceFlow id="Flow_Rerun" name="yes" sourceRef="Gateway_Rerun" targetRef="Gateway_Merge">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=get or else(rerun, false) = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Finish" name="no" sourceRef="Gateway_Rerun" targetRef="End_Reviewed" />
+    <bpmn:sequenceFlow id="Flow_AgentError" sourceRef="Boundary_AgentError" targetRef="End_AgentError" />
+  </bpmn:process>
+  <bpmn:error id="Error_agent" name="Agent error" errorCode="AGENT_ERROR" />
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="agentic-monitoring-lab-langgraph">
+      <bpmndi:BPMNShape id="Start_di" bpmnElement="Start">
+        <dc:Bounds x="152" y="102" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="130" y="145" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Merge_di" bpmnElement="Gateway_Merge" isMarkerVisible="true">
+        <dc:Bounds x="235" y="95" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="external-agent_di" bpmnElement="external-agent">
+        <dc:Bounds x="330" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Review_di" bpmnElement="Gateway_Review" isMarkerVisible="true">
+        <dc:Bounds x="485" y="95" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="467" y="65" width="86" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Review_Result_di" bpmnElement="Review_Result">
+        <dc:Bounds x="590" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Rerun_di" bpmnElement="Gateway_Rerun" isMarkerVisible="true">
+        <dc:Bounds x="745" y="95" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="727" y="152" width="86" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_NoReview_di" bpmnElement="End_NoReview">
+        <dc:Bounds x="492" y="222" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="470" y="265" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Reviewed_di" bpmnElement="End_Reviewed">
+        <dc:Bounds x="862" y="102" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="840" y="145" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_AgentError_di" bpmnElement="End_AgentError">
+        <dc:Bounds x="362" y="262" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="340" y="305" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Boundary_AgentError_di" bpmnElement="Boundary_AgentError">
+        <dc:Bounds x="362" y="142" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="394" y="185" width="57" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_Start_di" bpmnElement="Flow_Start">
+        <di:waypoint x="188" y="120" />
+        <di:waypoint x="235" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToAgent_di" bpmnElement="Flow_ToAgent">
+        <di:waypoint x="285" y="120" />
+        <di:waypoint x="330" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToReviewGateway_di" bpmnElement="Flow_ToReviewGateway">
+        <di:waypoint x="430" y="120" />
+        <di:waypoint x="485" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Review_di" bpmnElement="Flow_Review">
+        <di:waypoint x="535" y="120" />
+        <di:waypoint x="590" y="120" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="553" y="102" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_NoReview_di" bpmnElement="Flow_NoReview">
+        <di:waypoint x="510" y="145" />
+        <di:waypoint x="510" y="222" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="519" y="180" width="14" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_UserDone_di" bpmnElement="Flow_UserDone">
+        <di:waypoint x="690" y="120" />
+        <di:waypoint x="745" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Rerun_di" bpmnElement="Flow_Rerun">
+        <di:waypoint x="770" y="95" />
+        <di:waypoint x="770" y="40" />
+        <di:waypoint x="260" y="40" />
+        <di:waypoint x="260" y="95" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="507" y="22" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Finish_di" bpmnElement="Flow_Finish">
+        <di:waypoint x="795" y="120" />
+        <di:waypoint x="862" y="120" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="821" y="102" width="14" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AgentError_di" bpmnElement="Flow_AgentError">
+        <di:waypoint x="380" y="178" />
+        <di:waypoint x="380" y="262" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
